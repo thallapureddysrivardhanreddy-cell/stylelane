@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% block title %}Sales & POS | {{ app_name }}{% endblock %}
+{% block page_title %}Retail Sales &amp; POS Checkout{% endblock %}
+{% block page_subtitle %}Record customer purchases, deduct store stock automatically, and track gross profit{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Record Sale Form -->
+    <div class="col-12 col-xl-5">
+        <div class="rp-card p-3">
+            <h2 class="h6 fw-bold mb-3"><i class="bi bi-cart-plus text-primary me-2"></i>New Sale Transaction</h2>
+            <form method="post" action="{{ url_for('operations.sale_create') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Store *</label>
+                        <select name="store_id" class="form-select form-select-sm" required>
+                            {% for st in stores %}
+                            {% if current_user.can_access_store(st.id) %}
+                            <option value="{{ st.id }}" {% if selected_store_id == st.id %}selected{% endif %}>{{ st.code }} - {{ st.name }}</option>
+                            {% endif %}
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">Payment Method</label>
+                        <select name="payment_method" class="form-select form-select-sm">
+                            <option value="Card">Card</option>
+                            <option value="Cash">Cash</option>
+                            <option value="Apple Pay">Apple Pay</option>
+                            <option value="Invoice">Corporate Invoice</option>
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Customer Name / Reference</label>
+                        <input type="text" name="customer_name" class="form-control form-control-sm" value="Walk-in Customer">
+                    </div>
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="small fw-semibold">Line Items</span>
+                    <button type="button" id="addSaleRowBtn" class="btn btn-outline-primary btn-sm">
+                        <i class="bi bi-plus-lg me-1"></i>Add Item
+                    </button>
+                </div>
+
+                <div data-line-container data-template-id="saleLineTemplate" data-add-btn="#addSaleRowBtn" data-total-target="#saleEstimatedTotal" class="d-grid gap-2 mb-3">
+                    <div class="line-item-row row g-2 align-items-center">
+                        <div class="col-7">
+                            <select name="product_id[]" class="form-select form-select-sm line-product-select" required>
+                                <option value="">Select product...</option>
+                                {% for p in products %}
+                                <option value="{{ p.id }}" data-price="{{ '%.2f'|format(p.selling_price) }}">
+                                    {{ p.sku }} - {{ p.name }} ({{ p.selling_price | currency }})
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-3">
+                            <input type="number" name="quantity[]" min="1" value="1" class="form-control form-control-sm line-qty-input" required>
+                        </div>
+                        <div class="col-2 text-end">
+                            <button type="button" class="btn btn-outline-danger btn-sm remove-line-btn" title="Remove">
+                                <i class="bi bi-x"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Notes</label>
+                    <input type="text" name="notes" class="form-control form-control-sm" placeholder="Optional receipt note">
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center p-2 rounded bg-light border mb-3">
+                    <span class="fw-semibold">Estimated Order Total</span>
+                    <span id="saleEstimatedTotal" class="fs-5 fw-bold text-primary">$0.00</span>
+                </div>
+
+                <button type="submit" class="btn btn-primary w-100 fw-semibold">
+                    <i class="bi bi-check-circle me-1"></i>Complete Sale &amp; Deduct Stock
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Recent Sales Table -->
+    <div class="col-12 col-xl-7">
+        <div class="rp-card p-3">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-bold mb-0">Recent Sales Invoices</h2>
+                <form method="get" class="d-flex gap-2">
+                    <select name="store_id" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="">All Stores</option>
+                        {% for st in stores %}
+                        <option value="{{ st.id }}" {% if selected_store_id == st.id %}selected{% endif %}>{{ st.code }}</option>
+                        {% endfor %}
+                    </select>
+                </form>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover table-sm mb-0">
+                    <thead>
+                        <tr>
+                            <th>Invoice</th>
+                            <th>Store</th>
+                            <th>Customer</th>
+                            <th>Payment</th>
+                            <th class="text-end">Total</th>
+                            <th class="text-end">Profit</th>
+                            <th class="text-end">Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for s in recent_sales %}
+                        <tr>
+                            <td>
+                                <div class="fw-bold text-primary">{{ s.invoice_number }}</div>
+                                <small class="text-muted">{{ s.created_at | fmt_dt }}</small>
+                            </td>
+                            <td><span class="badge bg-light text-dark border">{{ s.store.code }}</span></td>
+                            <td>{{ s.customer_name }}</td>
+                            <td><span class="badge bg-secondary-subtle text-secondary-emphasis">{{ s.payment_method }}</span></td>
+                            <td class="text-end fw-semibold">{{ s.total_amount | currency }}</td>
+                            <td class="text-end text-success">{{ s.gross_profit | currency }}</td>
+                            <td class="text-end">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#saleModal{{ s.id }}">
+                                    Items ({{ s.items | length }})
+                                </button>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="7" class="text-center py-4 text-muted">No sales recorded yet.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Line-Item Row Template -->
+<template id="saleLineTemplate">
+    <div class="line-item-row row g-2 align-items-center">
+        <div class="col-7">
+            <select name="product_id[]" class="form-select form-select-sm line-product-select" required>
+                <option value="">Select product...</option>
+                {% for p in products %}
+                <option value="{{ p.id }}" data-price="{{ '%.2f'|format(p.selling_price) }}">
+                    {{ p.sku }} - {{ p.name }} ({{ p.selling_price | currency }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-3">
+            <input type="number" name="quantity[]" min="1" value="1" class="form-control form-control-sm line-qty-input" required>
+        </div>
+        <div class="col-2 text-end">
+            <button type="button" class="btn btn-outline-danger btn-sm remove-line-btn" title="Remove">
+                <i class="bi bi-x"></i>
+            </button>
+        </div>
+    </div>
+</template>
+
+<!-- Invoice Item Modals -->
+{% for s in recent_sales %}
+<div class="modal fade" id="saleModal{{ s.id }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Invoice {{ s.invoice_number }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="small text-muted mb-3">
+                    Store: <strong>{{ s.store.code }} - {{ s.store.name }}</strong> &bull;
+                    Cashier: <strong>{{ s.cashier.full_name if s.cashier else 'System' }}</strong>
+                </div>
+                <table class="table table-sm mb-0">
+                    <thead>
+                        <tr>
+                            <th>SKU</th>
+                            <th>Product</th>
+                            <th class="text-end">Qty</th>
+                            <th class="text-end">Price</th>
+                            <th class="text-end">Subtotal</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in s.items %}
+                        <tr>
+                            <td>{{ item.product.sku }}</td>
+                            <td>{{ item.product.name }}</td>
+                            <td class="text-end">{{ item.quantity }}</td>
+                            <td class="text-end">{{ item.unit_price | currency }}</td>
+                            <td class="text-end fw-semibold">{{ item.line_total | currency }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endfor %}
+{% endblock %}

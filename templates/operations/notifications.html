@@ -1,0 +1,224 @@
+{% extends "base.html" %}
+{% block title %}Alerts & AWS SNS | {{ app_name }}{% endblock %}
+{% block page_title %}Automated Low-Stock Alerts &amp; AWS SNS{% endblock %}
+{% block page_subtitle %}Monitor stock threshold breaches and manage AWS SNS Email/SMS dispatch via IAM role{% endblock %}
+
+{% block content %}
+<!-- SNS Status Banner -->
+<div class="rp-card p-3 mb-4">
+    <div class="row align-items-center g-3">
+        <div class="col-lg-7">
+            <div class="d-flex align-items-center gap-2 mb-1">
+                <i class="bi bi-cloud-check fs-4 text-primary"></i>
+                <h2 class="h6 fw-bold mb-0">AWS SNS Integration Status</h2>
+                {% if sns_status.enabled %}
+                <span class="badge bg-success">Live AWS SNS Enabled</span>
+                {% else %}
+                <span class="badge bg-secondary">Local Simulation Mode</span>
+                {% endif %}
+            </div>
+            <div class="small text-muted">
+                Region: <strong>{{ sns_status.region }}</strong> &bull;
+                Topic ARN: <code>{{ sns_status.topic_arn or 'Not set (set SNS_TOPIC_ARN in .env / EB)' }}</code> &bull;
+                Default SMS: <code>{{ sns_status.default_sms or 'Not set' }}</code>
+            </div>
+        </div>
+        <div class="col-lg-5 text-lg-end">
+            {% if current_user.role in [ROLE_ADMIN, ROLE_MANAGER] %}
+            <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#testSnsModal">
+                <i class="bi bi-send me-1"></i>Send Test Alert
+            </button>
+            {% endif %}
+            {% if current_user.is_admin %}
+            <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#subscribeSnsModal">
+                <i class="bi bi-envelope-plus me-1"></i>Subscribe Email / SMS
+            </button>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Low-Stock Alerts Table -->
+    <div class="col-12 col-xl-6">
+        <div class="rp-card p-3 h-100">
+            <h2 class="h6 fw-bold mb-3"><i class="bi bi-exclamation-octagon text-danger me-2"></i>Low-Stock Alerts</h2>
+            <div class="table-responsive">
+                <table class="table table-hover table-sm mb-0">
+                    <thead>
+                        <tr>
+                            <th>Store / SKU</th>
+                            <th>Level</th>
+                            <th>SNS</th>
+                            <th>Status</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for al in alerts %}
+                        <tr>
+                            <td>
+                                <span class="badge bg-light text-dark border">{{ al.store.code }}</span>
+                                <span class="fw-semibold">{{ al.product.sku }}</span>
+                                <div class="small text-muted">{{ al.product.name }}</div>
+                            </td>
+                            <td>
+                                <span class="fw-bold {% if al.current_quantity <= 0 %}text-danger{% else %}text-warning-emphasis{% endif %}">
+                                    {{ al.current_quantity }}
+                                </span> / {{ al.reorder_level }}
+                            </td>
+                            <td>
+                                {% if al.sns_notified %}
+                                <span class="badge bg-info-subtle text-info-emphasis">Dispatched</span>
+                                {% else %}
+                                <span class="badge bg-light text-muted border">Pending</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if al.status == 'open' %}
+                                <span class="badge bg-danger">Open</span>
+                                {% elif al.status == 'acknowledged' %}
+                                <span class="badge bg-warning text-dark">Acknowledged</span>
+                                {% else %}
+                                <span class="badge bg-success-subtle text-success-emphasis">Resolved</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end text-nowrap">
+                                {% if al.status == 'open' %}
+                                <form method="post" action="{{ url_for('operations.alert_acknowledge', alert_id=al.id) }}" class="d-inline">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-warning">Acknowledge</button>
+                                </form>
+                                {% endif %}
+                                {% if al.status != 'resolved' and current_user.role in [ROLE_ADMIN, ROLE_MANAGER] %}
+                                <form method="post" action="{{ url_for('operations.alert_resolve', alert_id=al.id) }}" class="d-inline">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-success">Resolve</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="5" class="text-center py-4 text-muted">No low-stock alerts recorded.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- SNS Delivery Logs -->
+    <div class="col-12 col-xl-6">
+        <div class="rp-card p-3 h-100">
+            <h2 class="h6 fw-bold mb-3"><i class="bi bi-broadcast text-primary me-2"></i>Notification Dispatch Log</h2>
+            <div class="table-responsive">
+                <table class="table table-hover table-sm mb-0">
+                    <thead>
+                        <tr>
+                            <th>Time (UTC)</th>
+                            <th>Channel</th>
+                            <th>Subject &amp; Recipient</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for log in logs %}
+                        <tr>
+                            <td class="small text-muted text-nowrap">{{ log.created_at | fmt_dt("%m-%d %H:%M") }}</td>
+                            <td><span class="badge bg-light text-dark border">{{ log.channel }}</span></td>
+                            <td>
+                                <div class="fw-medium small">{{ log.subject }}</div>
+                                <div class="small text-muted text-truncate" style="max-width: 240px;">{{ log.recipient }}</div>
+                                {% if log.error_detail %}
+                                <div class="small text-danger">{{ log.error_detail }}</div>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if log.status == 'sent' %}
+                                <span class="badge bg-success">Sent</span>
+                                {% elif log.status == 'simulated' %}
+                                <span class="badge bg-secondary">Simulated</span>
+                                {% else %}
+                                <span class="badge bg-danger">Failed</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="4" class="text-center py-4 text-muted">No notification logs yet.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Test SNS Modal -->
+{% if current_user.role in [ROLE_ADMIN, ROLE_MANAGER] %}
+<div class="modal fade" id="testSnsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" action="{{ url_for('operations.notification_test') }}" class="modal-content">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="modal-header">
+                <h5 class="modal-title">Send AWS SNS Test Notification</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Subject</label>
+                    <input type="text" name="subject" class="form-control" value="RetailPulse SNS Test Alert" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Message</label>
+                    <textarea name="message" rows="3" class="form-control" required>Testing IAM role-based SNS delivery from RetailPulse Inventory.</textarea>
+                </div>
+                <div class="mb-0">
+                    <label class="form-label small fw-semibold">Optional SMS Phone (E.164 e.g. +12125550100)</label>
+                    <input type="text" name="sms_number" class="form-control" placeholder="Leave blank to use SNS_TOPIC_ARN / default">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Send Test</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+
+<!-- Subscribe Endpoint Modal -->
+{% if current_user.is_admin %}
+<div class="modal fade" id="subscribeSnsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" action="{{ url_for('operations.notification_subscribe') }}" class="modal-content">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="modal-header">
+                <h5 class="modal-title">Subscribe Email or SMS to SNS Topic</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Protocol</label>
+                    <select name="protocol" class="form-select">
+                        <option value="email">Email</option>
+                        <option value="sms">SMS (E.164 Number)</option>
+                    </select>
+                </div>
+                <div class="mb-0">
+                    <label class="form-label small fw-semibold">Endpoint</label>
+                    <input type="text" name="endpoint" class="form-control" required placeholder="ops@example.com or +12125550199">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Subscribe</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

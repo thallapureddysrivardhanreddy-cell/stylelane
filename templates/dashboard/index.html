@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% block title %}Dashboard | {{ app_name }}{% endblock %}
+{% block page_title %}Operations Dashboard{% endblock %}
+{% block page_subtitle %}Live inventory valuation, alerts, shipments, and 7-day retail activity{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <form method="get" class="d-flex align-items-center gap-2 flex-nowrap">
+        <label for="dashStoreFilter" class="form-label mb-0 small fw-semibold text-muted text-nowrap">Store Scope:</label>
+        <select id="dashStoreFilter" name="store_id" class="form-select form-select-sm" style="min-width: 220px; width: auto;" onchange="this.form.submit()">
+            <option value="">All Active Stores</option>
+            {% for st in stores %}
+            <option value="{{ st.id }}" {% if selected_store_id == st.id %}selected{% endif %}>
+                {{ st.code }} - {{ st.name }}
+            </option>
+            {% endfor %}
+        </select>
+    </form>
+
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{{ url_for('operations.sales') }}" class="btn btn-primary btn-sm">
+            <i class="bi bi-receipt me-1"></i>Record Sale
+        </a>
+        <a href="{{ url_for('operations.stock') }}" class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-arrow-left-right me-1"></i>Stock In / Out
+        </a>
+        {% if current_user.role in [ROLE_ADMIN, ROLE_MANAGER] %}
+        <a href="{{ url_for('inventory.product_create') }}" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-plus-lg me-1"></i>New Product
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<!-- KPI Row -->
+<div class="row g-3 mb-4">
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="rp-kpi-card">
+            <div class="d-flex justify-content-between align-items-start gap-3">
+                <div>
+                    <div class="small text-muted fw-semibold">Stock Retail Value</div>
+                    <div class="fs-4 fw-bold mt-1">{{ metrics.kpis.stock_retail_value | currency }}</div>
+                    <div class="small text-muted">Cost: {{ metrics.kpis.stock_cost_value | currency }}</div>
+                </div>
+                <span class="rp-kpi-icon bg-primary-subtle text-primary"><i class="bi bi-currency-dollar"></i></span>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="rp-kpi-card">
+            <div class="d-flex justify-content-between align-items-start gap-3">
+                <div>
+                    <div class="small text-muted fw-semibold">30-Day Sales Revenue</div>
+                    <div class="fs-4 fw-bold mt-1">{{ metrics.kpis.revenue_30d | currency }}</div>
+                    <div class="small text-success fw-medium">Profit: {{ metrics.kpis.profit_30d | currency }}</div>
+                </div>
+                <span class="rp-kpi-icon bg-success-subtle text-success"><i class="bi bi-graph-up-arrow"></i></span>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="rp-kpi-card">
+            <div class="d-flex justify-content-between align-items-start gap-3">
+                <div>
+                    <div class="small text-muted fw-semibold">Active SKUs &amp; Units</div>
+                    <div class="fs-4 fw-bold mt-1">{{ metrics.kpis.total_units }} <span class="fs-6 fw-normal text-muted">units</span></div>
+                    <div class="small text-muted">{{ metrics.kpis.total_products }} active catalog SKUs</div>
+                </div>
+                <span class="rp-kpi-icon bg-info-subtle text-info"><i class="bi bi-box-seam"></i></span>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+        <div class="rp-kpi-card">
+            <div class="d-flex justify-content-between align-items-start gap-3">
+                <div>
+                    <div class="small text-muted fw-semibold">Replenishment &amp; Alerts</div>
+                    <div class="fs-4 fw-bold mt-1 text-danger">{{ metrics.kpis.open_alerts_count }} <span class="fs-6 fw-normal text-muted">alerts</span></div>
+                    <div class="small text-muted">{{ metrics.kpis.pending_pos }} POs &bull; {{ metrics.kpis.active_shipments }} shipments</div>
+                </div>
+                <span class="rp-kpi-icon bg-danger-subtle text-danger"><i class="bi bi-exclamation-triangle"></i></span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row -->
+<div class="row g-3 mb-4">
+    <div class="col-12 col-lg-8">
+        <div class="rp-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-bold mb-0">7-Day Sales Revenue &amp; Stock Velocity</h2>
+                <span class="badge bg-light text-secondary border">Last 7 Days</span>
+            </div>
+            <div class="rp-chart-box">
+                <canvas id="salesMovementChart"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-lg-4">
+        <div class="rp-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-bold mb-0">Inventory Value by Category</h2>
+                <span class="badge bg-light text-secondary border">Retail Value</span>
+            </div>
+            <div class="rp-chart-box">
+                <canvas id="categoryValueChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Alerts & Movements Row -->
+<div class="row g-3">
+    <div class="col-12 col-lg-6">
+        <div class="rp-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-bell text-danger me-2"></i>Active Low-Stock Alerts</h2>
+                <a href="{{ url_for('operations.notifications') }}" class="btn btn-sm btn-outline-secondary">View All</a>
+            </div>
+            {% if metrics.open_alerts %}
+            <div class="table-responsive">
+                <table class="table table-hover table-sm mb-0">
+                    <thead>
+                        <tr>
+                            <th>Store</th>
+                            <th>Product</th>
+                            <th>Qty / Reorder</th>
+                            <th>Status</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for alert in metrics.open_alerts %}
+                        <tr>
+                            <td><span class="badge bg-light text-dark border">{{ alert.store.code }}</span></td>
+                            <td>
+                                <div class="fw-medium">{{ alert.product.name }}</div>
+                                <small class="text-muted">{{ alert.product.sku }}</small>
+                            </td>
+                            <td>
+                                <span class="fw-bold {% if alert.current_quantity <= 0 %}text-danger{% else %}text-warning-emphasis{% endif %}">
+                                    {{ alert.current_quantity }}
+                                </span>
+                                <span class="text-muted">/ {{ alert.reorder_level }}</span>
+                            </td>
+                            <td>
+                                <span class="badge {% if alert.status == 'open' %}bg-danger-subtle text-danger-emphasis{% else %}bg-warning-subtle text-warning-emphasis{% endif %}">
+                                    {{ alert.status | title }}
+                                </span>
+                            </td>
+                            <td class="text-end">
+                                <a href="{{ url_for('operations.stock', store_id=alert.store_id) }}" class="btn btn-sm btn-outline-primary">Restock</a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="text-center py-4 text-muted">
+                <i class="bi bi-check-circle fs-3 text-success d-block mb-1"></i>
+                All monitored SKUs are above reorder thresholds.
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-6">
+        <div class="rp-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-bold mb-0"><i class="bi bi-activity text-primary me-2"></i>Recent Stock Movements</h2>
+                <a href="{{ url_for('operations.stock') }}" class="btn btn-sm btn-outline-secondary">Ledger</a>
+            </div>
+            {% if metrics.latest_movements %}
+            <div class="table-responsive">
+                <table class="table table-hover table-sm mb-0">
+                    <thead>
+                        <tr>
+                            <th>Time (UTC)</th>
+                            <th>Store</th>
+                            <th>SKU</th>
+                            <th>Type</th>
+                            <th class="text-end">Delta</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for mv in metrics.latest_movements %}
+                        <tr>
+                            <td class="small text-muted">{{ mv.created_at | fmt_dt("%m-%d %H:%M") }}</td>
+                            <td><span class="badge bg-light text-dark border">{{ mv.store.code }}</span></td>
+                            <td>{{ mv.product.sku }}</td>
+                            <td><span class="badge bg-secondary-subtle text-secondary-emphasis">{{ mv.movement_type.replace("_", " ") | title }}</span></td>
+                            <td class="text-end fw-bold {% if mv.quantity_delta > 0 %}text-success{% elif mv.quantity_delta < 0 %}text-danger{% endif %}">
+                                {{ "+" if mv.quantity_delta > 0 else "" }}{{ mv.quantity_delta }}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted text-center py-4 mb-0">No stock movements recorded yet.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<script id="dashboard-chart-data" type="application/json">{{ metrics.charts | tojson }}</script>
+{% endblock %}

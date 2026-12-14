@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Stores | {{ app_name }}{% endblock %}
+{% block page_title %}Store Locations Management{% endblock %}
+{% block page_subtitle %}Configure physical retail stores and fulfillment branches{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="small text-muted">Total Stores: <strong>{{ stores | length }}</strong></div>
+    <button type="button" class="btn btn-primary btn-sm"
+            data-bs-toggle="modal" data-bs-target="#storeModal"
+            data-modal-title-text="Add Retail Store"
+            data-modal-fill='{"store_id":"","code":"","name":"","city":"","state":"","address":"","phone":"","manager_email":""}'>
+        <i class="bi bi-plus-lg me-1"></i>Add Store
+    </button>
+</div>
+
+<div class="rp-card overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover mb-0">
+            <thead>
+                <tr>
+                    <th>Code</th>
+                    <th>Store Name</th>
+                    <th>City / State</th>
+                    <th>Contact</th>
+                    <th>Status</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for st in stores %}
+                <tr>
+                    <td><span class="badge bg-primary-subtle text-primary-emphasis fs-6">{{ st.code }}</span></td>
+                    <td>
+                        <div class="fw-semibold">{{ st.name }}</div>
+                        <small class="text-muted">{{ st.address }}</small>
+                    </td>
+                    <td>{{ st.city }}{% if st.state %}, {{ st.state }}{% endif %}</td>
+                    <td>
+                        <div class="small">{{ st.phone or '-' }}</div>
+                        <small class="text-muted">{{ st.manager_email }}</small>
+                    </td>
+                    <td>
+                        <span class="badge {% if st.is_active %}bg-success-subtle text-success-emphasis{% else %}bg-secondary{% endif %}">
+                            {{ 'Active' if st.is_active else 'Inactive' }}
+                        </span>
+                    </td>
+                    <td class="text-end text-nowrap">
+                        <button type="button" class="btn btn-sm btn-outline-primary"
+                                data-bs-toggle="modal" data-bs-target="#storeModal"
+                                data-modal-title-text="Edit Store"
+                                data-modal-fill='{{ {"store_id": st.id, "code": st.code, "name": st.name, "city": st.city, "state": st.state, "address": st.address, "phone": st.phone, "manager_email": st.manager_email} | tojson }}'>
+                            <i class="bi bi-pencil"></i> Edit
+                        </button>
+                        <form method="post" action="{{ url_for('admin.store_toggle', store_id=st.id) }}" class="d-inline">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                {{ 'Deactivate' if st.is_active else 'Activate' }}
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="modal fade" id="storeModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" action="{{ url_for('admin.store_save') }}" class="modal-content">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="store_id">
+            <div class="modal-header">
+                <h5 class="modal-title" data-modal-title>Add Retail Store</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body row g-3">
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Store Code *</label>
+                    <input type="text" name="code" class="form-control" required placeholder="SEA-04">
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label small fw-semibold">Store Name *</label>
+                    <input type="text" name="name" class="form-control" required>
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label small fw-semibold">City *</label>
+                    <input type="text" name="city" class="form-control" required>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">State</label>
+                    <input type="text" name="state" class="form-control">
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Street Address</label>
+                    <input type="text" name="address" class="form-control">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Phone</label>
+                    <input type="text" name="phone" class="form-control">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Manager Email</label>
+                    <input type="email" name="manager_email" class="form-control">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Store</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

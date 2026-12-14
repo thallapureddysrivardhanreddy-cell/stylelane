@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Audit Logs | {{ app_name }}{% endblock %}
+{% block page_title %}Security &amp; Operations Audit Log{% endblock %}
+{% block page_subtitle %}Immutable trail of authentication events, inventory adjustments, sales, and administrative actions{% endblock %}
+
+{% block content %}
+<div class="rp-card p-3 mb-4">
+    <form method="get" class="row g-2 align-items-end">
+        <div class="col-12 col-md-4">
+            <label class="form-label small fw-semibold">Search Actor or Details</label>
+            <input type="text" name="q" value="{{ filters.q }}" class="form-control form-control-sm" placeholder="Username or description...">
+        </div>
+        <div class="col-6 col-md-3">
+            <label class="form-label small fw-semibold">Action</label>
+            <select name="action" class="form-select form-select-sm">
+                <option value="">All Actions</option>
+                {% for act in distinct_actions %}
+                <option value="{{ act }}" {% if filters.action == act %}selected{% endif %}>{{ act }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-3">
+            <label class="form-label small fw-semibold">Entity Type</label>
+            <select name="entity_type" class="form-select form-select-sm">
+                <option value="">All Entities</option>
+                {% for ent in distinct_entities %}
+                <option value="{{ ent }}" {% if filters.entity_type == ent %}selected{% endif %}>{{ ent }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-12 col-md-2 d-flex gap-2">
+            <button type="submit" class="btn btn-primary btn-sm flex-grow-1">Filter</button>
+            <a href="{{ url_for('admin.audit') }}" class="btn btn-outline-secondary btn-sm">Reset</a>
+        </div>
+    </form>
+</div>
+
+<div class="rp-card overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover table-sm mb-0">
+            <thead>
+                <tr>
+                    <th>Timestamp (UTC)</th>
+                    <th>Actor</th>
+                    <th>Action</th>
+                    <th>Entity</th>
+                    <th>Details</th>
+                    <th>IP Address</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for entry in logs %}
+                <tr>
+                    <td class="small text-muted text-nowrap">{{ entry.created_at | fmt_dt }}</td>
+                    <td class="fw-semibold">@{{ entry.username }}</td>
+                    <td><span class="badge bg-light text-dark border">{{ entry.action }}</span></td>
+                    <td class="small">{{ entry.entity_type }} {% if entry.entity_id %}#{{ entry.entity_id }}{% endif %}</td>
+                    <td class="small">{{ entry.details }}</td>
+                    <td class="small text-muted">{{ entry.ip_address or '-' }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="text-center py-4 text-muted">No audit log entries match your filter.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

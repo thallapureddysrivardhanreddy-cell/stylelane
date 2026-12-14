@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}User Management | {{ app_name }}{% endblock %}
+{% block page_title %}User &amp; RBAC Management{% endblock %}
+{% block page_subtitle %}Provision Admin, Store Manager, and Staff accounts with store-level scoping{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="small text-muted">Registered Accounts: <strong>{{ users | length }}</strong></div>
+    <button type="button" class="btn btn-primary btn-sm"
+            data-bs-toggle="modal" data-bs-target="#userModal"
+            data-modal-title-text="Create User"
+            data-modal-fill='{"user_id":"","username":"","full_name":"","email":"","phone":"","role":"Staff","store_id":"","password":""}'>
+        <i class="bi bi-person-plus me-1"></i>New User
+    </button>
+</div>
+
+<div class="rp-card overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover mb-0">
+            <thead>
+                <tr>
+                    <th>Username</th>
+                    <th>Full Name &amp; Contact</th>
+                    <th>Role</th>
+                    <th>Assigned Store</th>
+                    <th>Last Login (UTC)</th>
+                    <th>Status</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in users %}
+                <tr>
+                    <td class="fw-bold text-primary">@{{ u.username }}</td>
+                    <td>
+                        <div class="fw-medium">{{ u.full_name }}</div>
+                        <small class="text-muted">{{ u.email }} {% if u.phone %}&bull; {{ u.phone }}{% endif %}</small>
+                    </td>
+                    <td>
+                        <span class="badge {% if u.role == ROLE_ADMIN %}bg-dark{% elif u.role == ROLE_MANAGER %}bg-primary{% else %}bg-secondary{% endif %}">
+                            {{ u.role }}
+                        </span>
+                    </td>
+                    <td>{{ u.store.code ~ ' - ' ~ u.store.name if u.store else 'All Stores (Global)' }}</td>
+                    <td class="small text-muted">{{ u.last_login_at | fmt_dt if u.last_login_at else 'Never' }}</td>
+                    <td>
+                        <span class="badge {% if u.is_active %}bg-success-subtle text-success-emphasis{% else %}bg-danger-subtle text-danger-emphasis{% endif %}">
+                            {{ 'Active' if u.is_active else 'Disabled' }}
+                        </span>
+                    </td>
+                    <td class="text-end text-nowrap">
+                        <button type="button" class="btn btn-sm btn-outline-primary"
+                                data-bs-toggle="modal" data-bs-target="#userModal"
+                                data-modal-title-text="Edit User @{{ u.username }}"
+                                data-modal-fill='{{ {"user_id": u.id, "username": u.username, "full_name": u.full_name, "email": u.email, "phone": u.phone, "role": u.role, "store_id": u.store_id or "", "password": ""} | tojson }}'>
+                            <i class="bi bi-pencil"></i> Edit
+                        </button>
+                        {% if u.id != current_user.id %}
+                        <form method="post" action="{{ url_for('admin.user_toggle', user_id=u.id) }}" class="d-inline">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                {{ 'Disable' if u.is_active else 'Enable' }}
+                            </button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="modal fade" id="userModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" action="{{ url_for('admin.user_save') }}" class="modal-content">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="user_id">
+            <div class="modal-header">
+                <h5 class="modal-title" data-modal-title>Create User</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body row g-3">
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Username *</label>
+                    <input type="text" name="username" class="form-control" required>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Full Name *</label>
+                    <input type="text" name="full_name" class="form-control" required>
+                </div>
+                <div class="col-md-7">
+                    <label class="form-label small fw-semibold">Email *</label>
+                    <input type="email" name="email" class="form-control" required>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label small fw-semibold">Phone</label>
+                    <input type="text" name="phone" class="form-control">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Role *</label>
+                    <select name="role" class="form-select" required>
+                        {% for r in valid_roles %}
+                        <option value="{{ r }}">{{ r }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Assigned Store</label>
+                    <select name="store_id" class="form-select">
+                        <option value="">Global (All Stores)</option>
+                        {% for st in stores %}
+                        <option value="{{ st.id }}">{{ st.code }} - {{ st.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Password (min 8 chars; leave blank when editing to keep current)</label>
+                    <input type="password" name="password" class="form-control" minlength="8">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save User</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

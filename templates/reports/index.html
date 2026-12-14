@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% block title %}Reports & Analytics | {{ app_name }}{% endblock %}
+{% block page_title %}Sales &amp; Inventory Reports{% endblock %}
+{% block page_subtitle %}Analyze store valuation, gross profit margins, top SKUs, and export CSV reports{% endblock %}
+
+{% block content %}
+<div class="rp-card p-3 mb-4">
+    <form method="get" class="row g-2 align-items-end">
+        <div class="col-6 col-md-3">
+            <label class="form-label small fw-semibold">Store</label>
+            <select name="store_id" class="form-select form-select-sm">
+                <option value="">All Stores</option>
+                {% for st in stores %}
+                <option value="{{ st.id }}" {% if selected_store_id == st.id %}selected{% endif %}>{{ st.code }} - {{ st.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-3">
+            <label class="form-label small fw-semibold">Category (Inventory)</label>
+            <select name="category_id" class="form-select form-select-sm">
+                <option value="">All Categories</option>
+                {% for c in categories %}
+                <option value="{{ c.id }}" {% if selected_category_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label small fw-semibold">Sales From</label>
+            <input type="date" name="start_date" value="{{ start_date }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label small fw-semibold">Sales To</label>
+            <input type="date" name="end_date" value="{{ end_date }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-12 col-md-2 d-flex gap-2">
+            <button type="submit" class="btn btn-primary btn-sm flex-grow-1">Apply</button>
+            <a href="{{ url_for('main.reports') }}" class="btn btn-outline-secondary btn-sm">Reset</a>
+        </div>
+    </form>
+</div>
+
+<!-- Export Actions & Summary -->
+<div class="row g-3 mb-4">
+    <div class="col-md-3">
+        <div class="rp-kpi-card">
+            <div class="small text-muted">Inventory Cost Value</div>
+            <div class="fs-4 fw-bold">{{ inv_report.summary.total_cost | currency }}</div>
+            <div class="small text-muted">{{ inv_report.summary.total_units }} total units</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="rp-kpi-card">
+            <div class="small text-muted">Inventory Retail Value</div>
+            <div class="fs-4 fw-bold text-primary">{{ inv_report.summary.total_retail | currency }}</div>
+            <div class="small text-success">Potential profit: {{ inv_report.summary.potential_profit | currency }}</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="rp-kpi-card">
+            <div class="small text-muted">Sales Revenue</div>
+            <div class="fs-4 fw-bold text-success">{{ sales_report.summary.total_revenue | currency }}</div>
+            <div class="small text-muted">{{ sales_report.summary.order_count }} orders &bull; {{ sales_report.summary.units_sold }} units</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="rp-kpi-card">
+            <div class="small text-muted">Gross Profit &amp; Margin</div>
+            <div class="fs-4 fw-bold">{{ sales_report.summary.total_profit | currency }}</div>
+            <div class="small text-muted">Margin: {{ sales_report.summary.margin_pct }}%</div>
+        </div>
+    </div>
+</div>
+
+<div class="d-flex flex-wrap gap-2 mb-4">
+    <a href="{{ url_for('main.export_report', report_type='inventory', store_id=selected_store_id, category_id=selected_category_id) }}" class="btn btn-outline-primary btn-sm">
+        <i class="bi bi-download me-1"></i>Export Inventory CSV
+    </a>
+    <a href="{{ url_for('main.export_report', report_type='sales', store_id=selected_store_id, start_date=start_date, end_date=end_date) }}" class="btn btn-outline-success btn-sm">
+        <i class="bi bi-download me-1"></i>Export Sales CSV
+    </a>
+    <a href="{{ url_for('main.export_report', report_type='low_stock', store_id=selected_store_id) }}" class="btn btn-outline-danger btn-sm">
+        <i class="bi bi-download me-1"></i>Export Low-Stock Reorder CSV
+    </a>
+</div>
+
+<div class="row g-4 mb-4">
+    <!-- Top Selling Products -->
+    <div class="col-12 col-lg-7">
+        <div class="rp-card p-3 h-100">
+            <h2 class="h6 fw-bold mb-3">Top Performing Products</h2>
+            <div class="table-responsive">
+                <table class="table table-hover table-sm mb-0">
+                    <thead>
+                        <tr>
+                            <th>SKU</th>
+                            <th>Product</th>
+                            <th class="text-end">Units Sold</th>
+                            <th class="text-end">Revenue</th>
+                            <th class="text-end">Gross Profit</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in sales_report.top_products %}
+                        <tr>
+                            <td class="fw-semibold">{{ item.sku }}</td>
+                            <td>{{ item.name }}</td>
+                            <td class="text-end">{{ item.units }}</td>
+                            <td class="text-end fw-semibold">{{ item.revenue | currency }}</td>
+                            <td class="text-end text-success">{{ item.profit | currency }}</td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="5" class="text-center py-4 text-muted">No sales found for this filter.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Payment Breakdown & Reorder Summary -->
+    <div class="col-12 col-lg-5">
+        <div class="rp-card p-3 h-100">
+            <h2 class="h6 fw-bold mb-3">Payment Channels &amp; Reorder Risk</h2>
+            <ul class="list-group list-group-flush mb-3">
+                {% for method, amt in sales_report.payment_totals.items() %}
+                <li class="list-group-item d-flex justify-content-between px-0">
+                    <span>{{ method }}</span>
+                    <strong>{{ amt | currency }}</strong>
+                </li>
+                {% else %}
+                <li class="list-group-item px-0 text-muted">No sales payment data in selected range.</li>
+                {% endfor %}
+            </ul>
+            <div class="p-3 rounded bg-light border">
+                <div class="d-flex justify-content-between small mb-1">
+                    <span>Low-Stock Store SKUs</span>
+                    <strong class="text-warning-emphasis">{{ inv_report.summary.low_stock_count }}</strong>
+                </div>
+                <div class="d-flex justify-content-between small">
+                    <span>Out-of-Stock Store SKUs</span>
+                    <strong class="text-danger">{{ inv_report.summary.out_of_stock_count }}</strong>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Detailed Inventory Valuation -->
+<div class="rp-card p-3">
+    <h2 class="h6 fw-bold mb-3">Multi-Store Inventory Valuation Breakdown</h2>
+    <div class="table-responsive">
+        <table class="table table-hover table-sm mb-0">
+            <thead>
+                <tr>
+                    <th>Store</th>
+                    <th>SKU</th>
+                    <th>Product</th>
+                    <th>Category</th>
+                    <th class="text-end">Qty</th>
+                    <th class="text-end">Reorder</th>
+                    <th class="text-end">Cost Value</th>
+                    <th class="text-end">Retail Value</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in inv_report.rows %}
+                <tr>
+                    <td><span class="badge bg-light text-dark border">{{ r.store_code }}</span></td>
+                    <td class="fw-semibold">{{ r.sku }}</td>
+                    <td>{{ r.product_name }}</td>
+                    <td class="small text-muted">{{ r.category }}</td>
+                    <td class="text-end fw-bold">{{ r.quantity }}</td>
+                    <td class="text-end text-muted">{{ r.reorder_level }}</td>
+                    <td class="text-end">{{ r.cost_value | currency }}</td>
+                    <td class="text-end fw-semibold">{{ r.retail_value | currency }}</td>
+                    <td>
+                        {% if r.status == 'out_of_stock' %}
+                        <span class="badge bg-danger">Out of Stock</span>
+                        {% elif r.status == 'low_stock' %}
+                        <span class="badge bg-warning text-dark">Low Stock</span>
+                        {% else %}
+                        <span class="badge bg-success-subtle text-success-emphasis">In Stock</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="9" class="text-center py-4 text-muted">No inventory rows found.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

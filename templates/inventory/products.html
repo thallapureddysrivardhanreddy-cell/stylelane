@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block title %}Products & Stock | {{ app_name }}{% endblock %}
+{% block page_title %}Products &amp; Multi-Store Inventory{% endblock %}
+{% block page_subtitle %}Search SKUs, monitor per-store stock levels, and manage product catalog{% endblock %}
+
+{% block content %}
+<div class="rp-card p-3 mb-4">
+    <form method="get" class="row g-2 align-items-end">
+        <div class="col-12 col-md-3">
+            <label class="form-label small fw-semibold">Search SKU / Name / Barcode</label>
+            <input type="text" name="q" value="{{ filters.q }}" class="form-control form-control-sm" placeholder="e.g. EL-1001 or Hoodie">
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label small fw-semibold">Store</label>
+            <select name="store_id" class="form-select form-select-sm">
+                <option value="">All Stores</option>
+                {% for st in stores %}
+                <option value="{{ st.id }}" {% if filters.store_id == st.id %}selected{% endif %}>{{ st.code }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label small fw-semibold">Category</label>
+            <select name="category_id" class="form-select form-select-sm">
+                <option value="">All Categories</option>
+                {% for c in categories %}
+                <option value="{{ c.id }}" {% if filters.category_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label small fw-semibold">Supplier</label>
+            <select name="supplier_id" class="form-select form-select-sm">
+                <option value="">All Suppliers</option>
+                {% for sup in suppliers %}
+                <option value="{{ sup.id }}" {% if filters.supplier_id == sup.id %}selected{% endif %}>{{ sup.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label small fw-semibold">Stock Status</label>
+            <select name="stock_status" class="form-select form-select-sm">
+                <option value="">Any Status</option>
+                <option value="in_stock" {% if filters.stock_status == 'in_stock' %}selected{% endif %}>In Stock</option>
+                <option value="low_stock" {% if filters.stock_status == 'low_stock' %}selected{% endif %}>Low Stock</option>
+                <option value="out_of_stock" {% if filters.stock_status == 'out_of_stock' %}selected{% endif %}>Out of Stock</option>
+            </select>
+        </div>
+        <div class="col-12 col-md-1 d-grid">
+            <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-funnel"></i></button>
+        </div>
+    </form>
+</div>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="small text-muted">Showing <strong>{{ rows | length }}</strong> matching products</div>
+    <div class="d-flex gap-2">
+        <a href="{{ url_for('inventory.products') }}" class="btn btn-outline-secondary btn-sm">Reset Filters</a>
+        {% if current_user.role in [ROLE_ADMIN, ROLE_MANAGER] %}
+        <a href="{{ url_for('inventory.product_create') }}" class="btn btn-primary btn-sm">
+            <i class="bi bi-plus-lg me-1"></i>Add Product
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="rp-card overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover mb-0">
+            <thead>
+                <tr>
+                    <th>SKU / Barcode</th>
+                    <th>Product</th>
+                    <th>Category &amp; Supplier</th>
+                    <th class="text-end">Cost / Price</th>
+                    <th>Store Stock Breakdown</th>
+                    <th>Status</th>
+                    {% if current_user.role in [ROLE_ADMIN, ROLE_MANAGER] %}
+                    <th class="text-end">Actions</th>
+                    {% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                {% set p = row.product %}
+                <tr class="{% if not p.is_active %}table-secondary{% endif %}">
+                    <td>
+                        <div class="fw-bold text-primary">{{ p.sku }}</div>
+                        <small class="text-muted">{{ p.barcode or '-' }}</small>
+                    </td>
+                    <td>
+                        <div class="fw-semibold">{{ p.name }}</div>
+                        {% if not p.is_active %}<span class="badge bg-secondary">Archived</span>{% endif %}
+                    </td>
+                    <td>
+                        <div>{{ p.category.name if p.category else '-' }}</div>
+                        <small class="text-muted">{{ p.supplier.name if p.supplier else 'No supplier' }}</small>
+                    </td>
+                    <td class="text-end">
+                        <div class="fw-semibold">{{ p.selling_price | currency }}</div>
+                        <small class="text-muted">Cost {{ p.cost_price | currency }} ({{ p.margin_percent }}%)</small>
+                    </td>
+                    <td>
+                        <div class="d-flex flex-wrap gap-1">
+                            {% for item in row.store_items %}
+                            <span class="badge border {% if item.quantity <= 0 %}bg-danger-subtle text-danger-emphasis border-danger-subtle{% elif item.quantity <= item.reorder_level %}bg-warning-subtle text-warning-emphasis border-warning-subtle{% else %}bg-light text-dark{% endif %}">
+                                {{ item.store.code }}: <strong>{{ item.quantity }}</strong>
+                            </span>
+                            {% else %}
+                            <span class="text-muted small">No store stock rows</span>
+                            {% endfor %}
+                        </div>
+                        <small class="text-muted">Total: {{ row.total_qty }} {{ p.unit }}</small>
+                    </td>
+                    <td>
+                        {% if row.status == 'out_of_stock' %}
+                        <span class="badge bg-danger">Out of Stock</span>
+                        {% elif row.status == 'low_stock' %}
+                        <span class="badge bg-warning text-dark">Low Stock</span>
+                        {% else %}
+                        <span class="badge bg-success-subtle text-success-emphasis">In Stock</span>
+                        {% endif %}
+                    </td>
+                    {% if current_user.role in [ROLE_ADMIN, ROLE_MANAGER] %}
+                    <td class="text-end text-nowrap">
+                        <a href="{{ url_for('inventory.product_edit', product_id=p.id) }}" class="btn btn-sm btn-outline-primary" title="Edit Product">
+                            <i class="bi bi-pencil"></i>
+                        </a>
+                        <form method="post" action="{{ url_for('inventory.product_toggle', product_id=p.id) }}" class="d-inline">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary" title="{{ 'Archive' if p.is_active else 'Activate' }}">
+                                <i class="bi bi-{{ 'archive' if p.is_active else 'arrow-counterclockwise' }}"></i>
+                            </button>
+                        </form>
+                        {% if current_user.is_admin %}
+                        <form method="post" action="{{ url_for('inventory.product_delete', product_id=p.id) }}" class="d-inline" onsubmit="return confirm('Delete product {{ p.sku }}?');">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete Product">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </form>
+                        {% endif %}
+                    </td>
+                    {% endif %}
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="7" class="text-center py-4 text-muted">No products match your search criteria.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

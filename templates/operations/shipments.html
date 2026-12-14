@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% block title %}Shipment Tracking | {{ app_name }}{% endblock %}
+{% block page_title %}Inbound Shipment Tracking{% endblock %}
+{% block page_subtitle %}Track carrier dispatches, transit checkpoints, and destination store deliveries{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <form method="get" class="d-flex flex-wrap gap-2">
+        <select name="store_id" class="form-select form-select-sm" style="width: 190px;" onchange="this.form.submit()">
+            <option value="">All Destination Stores</option>
+            {% for st in stores %}
+            <option value="{{ st.id }}" {% if selected_store_id == st.id %}selected{% endif %}>{{ st.code }} - {{ st.name }}</option>
+            {% endfor %}
+        </select>
+        <select name="status" class="form-select form-select-sm" style="width: 170px;" onchange="this.form.submit()">
+            <option value="">All Statuses</option>
+            {% for s in ['pending', 'dispatched', 'in_transit', 'out_for_delivery', 'delivered', 'delayed'] %}
+            <option value="{{ s }}" {% if status_filter == s %}selected{% endif %}>{{ s.replace('_', ' ') | title }}</option>
+            {% endfor %}
+        </select>
+    </form>
+
+    {% if current_user.role in [ROLE_ADMIN, ROLE_MANAGER] %}
+    <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#createShipmentModal">
+        <i class="bi bi-plus-lg me-1"></i>Register Shipment
+    </button>
+    {% endif %}
+</div>
+
+<div class="rp-card overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover mb-0">
+            <thead>
+                <tr>
+                    <th>Tracking #</th>
+                    <th>Carrier &amp; Route</th>
+                    <th>Linked PO</th>
+                    <th>ETA / Delivered</th>
+                    <th>Status</th>
+                    <th>Notes</th>
+                    <th class="text-end">Update</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for sh in shipments %}
+                <tr>
+                    <td>
+                        <div class="fw-bold text-primary">{{ sh.tracking_number }}</div>
+                        <small class="text-muted">Shipped {{ sh.shipped_at | fmt_dt("%Y-%m-%d") }}</small>
+                    </td>
+                    <td>
+                        <div class="fw-medium">{{ sh.carrier }}</div>
+                        <small class="text-muted">{{ sh.origin_location }} &rarr; <strong>{{ sh.destination_store.code }}</strong></small>
+                    </td>
+                    <td>
+                        {% if sh.purchase_order %}
+                        <span class="badge bg-light text-dark border">{{ sh.purchase_order.po_number }}</span>
+                        {% else %}
+                        <span class="text-muted small">Direct Transfer</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if sh.delivered_at %}
+                        <span class="text-success small fw-medium">Delivered {{ sh.delivered_at | fmt_dt("%Y-%m-%d") }}</span>
+                        {% else %}
+                        <span class="small">{{ sh.estimated_arrival.isoformat() if sh.estimated_arrival else 'TBD' }}</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if sh.status == 'delivered' %}
+                        <span class="badge bg-success">Delivered</span>
+                        {% elif sh.status == 'delayed' %}
+                        <span class="badge bg-danger">Delayed</span>
+                        {% elif sh.status == 'out_for_delivery' %}
+                        <span class="badge bg-primary">Out For Delivery</span>
+                        {% elif sh.status == 'in_transit' %}
+                        <span class="badge bg-info text-dark">In Transit</span>
+                        {% else %}
+                        <span class="badge bg-secondary">{{ sh.status.replace('_', ' ') | title }}</span>
+                        {% endif %}
+                    </td>
+                    <td class="small text-muted">{{ sh.notes or '-' }}</td>
+                    <td class="text-end">
+                        {% if current_user.can_access_store(sh.destination_store_id) %}
+                        <button type="button" class="btn btn-sm btn-outline-primary"
+                                data-bs-toggle="modal" data-bs-target="#updateShipmentModal{{ sh.id }}">
+                            Update Status
+                        </button>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="7" class="text-center py-4 text-muted">No shipments found.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Update Status Modals -->
+{% for sh in shipments %}
+<div class="modal fade" id="updateShipmentModal{{ sh.id }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" action="{{ url_for('operations.shipment_update', shipment_id=sh.id) }}" class="modal-content">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="modal-header">
+                <h5 class="modal-title">Update {{ sh.tracking_number }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Tracking Status</label>
+                    <select name="status" class="form-select">
+                        {% for s in ['pending', 'dispatched', 'in_transit', 'out_for_delivery', 'delivered', 'delayed'] %}
+                        <option value="{{ s }}" {% if sh.status == s %}selected{% endif %}>{{ s.replace('_', ' ') | title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-0">
+                    <label class="form-label fw-semibold">Checkpoint / Delivery Note</label>
+                    <input type="text" name="notes" value="{{ sh.notes }}" class="form-control">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Tracking Update</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+
+<!-- Register Shipment Modal -->
+{% if current_user.role in [ROLE_ADMIN, ROLE_MANAGER] %}
+<div class="modal fade" id="createShipmentModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" action="{{ url_for('operations.shipment_create') }}" class="modal-content">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="modal-header">
+                <h5 class="modal-title">Register Inbound Shipment</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body row g-3">
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Tracking Number (auto if blank)</label>
+                    <input type="text" name="tracking_number" class="form-control" placeholder="TRK-...">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Carrier *</label>
+                    <input type="text" name="carrier" class="form-control" required placeholder="UPS / FedEx / DHL">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Destination Store *</label>
+                    <select name="destination_store_id" class="form-select" required>
+                        {% for st in stores %}
+                        {% if current_user.can_access_store(st.id) %}
+                        <option value="{{ st.id }}">{{ st.code }} - {{ st.name }}</option>
+                        {% endif %}
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Linked Purchase Order</label>
+                    <select name="purchase_order_id" class="form-select">
+                        <option value="">None</option>
+                        {% for po in open_pos %}
+                        <option value="{{ po.id }}">{{ po.po_number }} ({{ po.store.code }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Origin Location</label>
+                    <input type="text" name="origin_location" class="form-control" value="Regional Distribution Hub">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Estimated Arrival</label>
+                    <input type="date" name="estimated_arrival" class="form-control">
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Notes</label>
+                    <input type="text" name="notes" class="form-control">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Register Shipment</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

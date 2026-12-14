@@ -1,0 +1,227 @@
+{% extends "base.html" %}
+{% block title %}Stock Operations | {{ app_name }}{% endblock %}
+{% block page_title %}Stock In / Out &amp; Store Transfers{% endblock %}
+{% block page_subtitle %}Execute real-time inventory receipts, deductions, cycle counts, and inter-store transfers{% endblock %}
+
+{% block content %}
+<div class="row g-4 mb-4">
+    <!-- Quick Stock In / Out / Adjustment -->
+    <div class="col-12 col-lg-6">
+        <div class="rp-card p-3 h-100">
+            <h2 class="h6 fw-bold mb-3"><i class="bi bi-arrow-down-up text-primary me-2"></i>Stock Movement</h2>
+            <form method="post" action="{{ url_for('operations.stock_move') }}" class="row g-3">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Store *</label>
+                    <select name="store_id" class="form-select" required>
+                        {% for st in stores %}
+                        {% if current_user.can_access_store(st.id) %}
+                        <option value="{{ st.id }}" {% if selected_store_id == st.id %}selected{% endif %}>{{ st.code }} - {{ st.name }}</option>
+                        {% endif %}
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Action Type *</label>
+                    <select name="action_type" class="form-select" required>
+                        <option value="stock_in">Stock In (+ Add)</option>
+                        <option value="stock_out">Stock Out (- Remove)</option>
+                        {% if current_user.role in [ROLE_ADMIN, ROLE_MANAGER] %}
+                        <option value="adjustment">Cycle Count (Set Exact Qty)</option>
+                        {% endif %}
+                    </select>
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label small fw-semibold">Product *</label>
+                    <select name="product_id" class="form-select" required>
+                        <option value="">Select product...</option>
+                        {% for p in products %}
+                        <option value="{{ p.id }}">{{ p.sku }} - {{ p.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Quantity *</label>
+                    <input type="number" name="quantity" min="0" value="1" class="form-control" required>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label small fw-semibold">Reference</label>
+                    <input type="text" name="reference" class="form-control" placeholder="e.g. DOCK-A / DMG-02">
+                </div>
+                <div class="col-md-7">
+                    <label class="form-label small fw-semibold">Notes</label>
+                    <input type="text" name="notes" class="form-control" placeholder="Reason or batch details">
+                </div>
+                <div class="col-12 d-grid">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-check2-circle me-1"></i>Apply Stock Movement
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Inter-Store Transfer -->
+    <div class="col-12 col-lg-6">
+        <div class="rp-card p-3 h-100">
+            <h2 class="h6 fw-bold mb-3"><i class="bi bi-truck text-success me-2"></i>Inter-Store Stock Transfer</h2>
+            {% if current_user.role in [ROLE_ADMIN, ROLE_MANAGER] %}
+            <form method="post" action="{{ url_for('operations.stock_transfer') }}" class="row g-3">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">From Store *</label>
+                    <select name="source_store_id" class="form-select" required>
+                        {% for st in stores %}
+                        {% if current_user.can_access_store(st.id) %}
+                        <option value="{{ st.id }}" {% if selected_store_id == st.id %}selected{% endif %}>{{ st.code }} - {{ st.name }}</option>
+                        {% endif %}
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">To Store *</label>
+                    <select name="dest_store_id" class="form-select" required>
+                        {% for st in stores %}
+                        <option value="{{ st.id }}" {% if loop.index == 2 %}selected{% endif %}>{{ st.code }} - {{ st.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label small fw-semibold">Product *</label>
+                    <select name="product_id" class="form-select" required>
+                        <option value="">Select product...</option>
+                        {% for p in products %}
+                        <option value="{{ p.id }}">{{ p.sku }} - {{ p.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Quantity *</label>
+                    <input type="number" name="quantity" min="1" value="5" class="form-control" required>
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">Transfer Notes</label>
+                    <input type="text" name="notes" class="form-control" placeholder="Balancing stock across regions">
+                </div>
+                <div class="col-12 d-grid">
+                    <button type="submit" class="btn btn-success">
+                        <i class="bi bi-arrow-left-right me-1"></i>Execute Store Transfer
+                    </button>
+                </div>
+            </form>
+            {% else %}
+            <div class="alert alert-light border text-muted mb-0">
+                <i class="bi bi-lock me-2"></i>Inter-store stock transfers require <strong>Store Manager</strong> or <strong>Admin</strong> permissions. Staff members can record Stock In, Stock Out, and Sales for their assigned store.
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Filter & Movement Ledger -->
+<div class="rp-card p-3 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h2 class="h6 fw-bold mb-0">Stock Movement Ledger</h2>
+        <form method="get" class="d-flex flex-wrap gap-2">
+            <select name="store_id" class="form-select form-select-sm" style="width: 170px;">
+                <option value="">All Stores</option>
+                {% for st in stores %}
+                <option value="{{ st.id }}" {% if selected_store_id == st.id %}selected{% endif %}>{{ st.code }} - {{ st.name }}</option>
+                {% endfor %}
+            </select>
+            <select name="movement_type" class="form-select form-select-sm" style="width: 160px;">
+                <option value="">All Types</option>
+                {% for t in ['stock_in', 'stock_out', 'sale', 'adjustment', 'transfer_in', 'transfer_out'] %}
+                <option value="{{ t }}" {% if selected_type == t %}selected{% endif %}>{{ t.replace('_', ' ') | title }}</option>
+                {% endfor %}
+            </select>
+            <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" style="width: 180px;" placeholder="SKU or reference...">
+            <button type="submit" class="btn btn-sm btn-primary">Filter</button>
+        </form>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover table-sm mb-0">
+            <thead>
+                <tr>
+                    <th>Timestamp (UTC)</th>
+                    <th>Store</th>
+                    <th>Product</th>
+                    <th>Type</th>
+                    <th class="text-end">Delta</th>
+                    <th class="text-end">Balance After</th>
+                    <th>Reference &amp; Notes</th>
+                    <th>User</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for mv in movements %}
+                <tr>
+                    <td class="small text-muted">{{ mv.created_at | fmt_dt }}</td>
+                    <td><span class="badge bg-light text-dark border">{{ mv.store.code }}</span></td>
+                    <td>
+                        <div class="fw-medium">{{ mv.product.sku }}</div>
+                        <small class="text-muted">{{ mv.product.name }}</small>
+                    </td>
+                    <td><span class="badge bg-secondary-subtle text-secondary-emphasis">{{ mv.movement_type.replace('_', ' ') | title }}</span></td>
+                    <td class="text-end fw-bold {% if mv.quantity_delta > 0 %}text-success{% elif mv.quantity_delta < 0 %}text-danger{% endif %}">
+                        {{ '+' if mv.quantity_delta > 0 else '' }}{{ mv.quantity_delta }}
+                    </td>
+                    <td class="text-end fw-semibold">{{ mv.quantity_after }}</td>
+                    <td>
+                        <div class="small fw-medium">{{ mv.reference or '-' }}</div>
+                        <small class="text-muted">{{ mv.notes }}</small>
+                    </td>
+                    <td class="small">{{ mv.user.username if mv.user else 'system' }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="8" class="text-center py-4 text-muted">No stock movements match your filter.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Current Store Stock Snapshot -->
+<div class="rp-card p-3">
+    <h2 class="h6 fw-bold mb-3">Store Stock Levels</h2>
+    <div class="table-responsive">
+        <table class="table table-hover table-sm mb-0">
+            <thead>
+                <tr>
+                    <th>Store</th>
+                    <th>SKU</th>
+                    <th>Product</th>
+                    <th>Aisle / Bin</th>
+                    <th class="text-end">On Hand</th>
+                    <th class="text-end">Reorder Level</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for it in inventory_items %}
+                <tr>
+                    <td><span class="badge bg-light text-dark border">{{ it.store.code }}</span></td>
+                    <td class="fw-semibold">{{ it.product.sku }}</td>
+                    <td>{{ it.product.name }}</td>
+                    <td class="small text-muted">{{ it.aisle_bin }}</td>
+                    <td class="text-end fw-bold">{{ it.quantity }}</td>
+                    <td class="text-end text-muted">{{ it.reorder_level }}</td>
+                    <td>
+                        {% if it.stock_status == 'out_of_stock' %}
+                        <span class="badge bg-danger">Out of Stock</span>
+                        {% elif it.stock_status == 'low_stock' %}
+                        <span class="badge bg-warning text-dark">Low Stock</span>
+                        {% else %}
+                        <span class="badge bg-success-subtle text-success-emphasis">Healthy</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
