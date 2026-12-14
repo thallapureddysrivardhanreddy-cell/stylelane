@@ -150,3 +150,5 @@ python -m unittest discover -s tests -v
 
 5. **Verify Health Endpoint**:
    - Visit `https://<your-eb-domain>/health` to confirm HTTP `200`, `Amazon RDS PostgreSQL` connectivity, and `sns_enabled: true`.
+#   s t y l e l a n e  
+ 
